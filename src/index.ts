@@ -37,13 +37,24 @@ export default {
       botInfo: JSON.parse(env.BOT_INFO),
     });
 
-    // Session stored in memory per request (stateless Worker)
-    // For persistent sessions across requests, migrate to KV storage
+    // KV-backed sessions — persist across requests
     bot.use(
       session<SessionData, MyContext>({
         initial: () => ({}),
-        // KV-backed sessions can be added here later
-        storage: undefined,
+        storage: {
+          read: async (key) => {
+            const val = await env.SESSIONS.get(key);
+            return val ? JSON.parse(val) : undefined;
+          },
+          write: async (key, value) => {
+            await env.SESSIONS.put(key, JSON.stringify(value), {
+              expirationTtl: 3600,
+            });
+          },
+          delete: async (key) => {
+            await env.SESSIONS.delete(key);
+          },
+        },
       })
     );
 

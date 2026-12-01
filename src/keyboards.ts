@@ -4,12 +4,7 @@ import type { Car } from "./types";
 export function mainMenu(): InlineKeyboard {
   return new InlineKeyboard()
     .text("🚗 Мои автомобили", "cars_list")
-    .text("➕ Добавить авто", "car_add")
-    .row()
-    .text("⛽ Топливо", "fuel_menu")
-    .text("🔧 Обслуживание", "maintenance_menu")
-    .row()
-    .text("📦 Запчасти", "parts_menu");
+    .text("➕ Добавить авто", "car_add");
 }
 
 export function carsKeyboard(cars: Car[]): InlineKeyboard {

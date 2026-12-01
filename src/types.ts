@@ -2,6 +2,7 @@ import type { Context, SessionFlavor } from "grammy";
 
 export interface Env {
   DB: D1Database;
+  SESSIONS: KVNamespace;
   BOT_TOKEN: string;
   BOT_INFO: string;
   ALLOWED_USER_ID: string;
