@@ -63,12 +63,16 @@ export default {
             ctx.waitUntil(
               env.SESSIONS.put(key, JSON.stringify(value), {
                 expirationTtl: 3600,
-              })
+              }).catch((err) => console.error("Session write failed:", err))
             );
             return Promise.resolve();
           },
           delete: (key) => {
-            ctx.waitUntil(env.SESSIONS.delete(key));
+            ctx.waitUntil(
+              env.SESSIONS.delete(key).catch((err) =>
+                console.error("Session delete failed:", err)
+              )
+            );
             return Promise.resolve();
           },
         },

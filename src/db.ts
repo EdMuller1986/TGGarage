@@ -7,6 +7,18 @@ import type {
   Part,
 } from "./types";
 
+// ── Date helpers — единый формат ISO 8601 во всём проекте ───────────────────
+
+/** YYYY-MM-DD */
+export function isoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** YYYY-MM-DDTHH:MM:SSZ */
+export function isoTimestamp(): string {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 // ── Cars ────────────────────────────────────────────────────────────────────
 
 export async function getCars(db: D1Database, userId: number): Promise<Car[]> {
@@ -129,12 +141,26 @@ export async function markMaintenanceDone(
   db: D1Database,
   itemId: number,
   carId: number,
+  userId: number,
   mileage: number,
   description: string,
   cost?: number,
   notes?: string
-): Promise<void> {
-  const now = new Date().toISOString().slice(0, 10);
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // Verify item belongs to this car and car belongs to this user
+  const car = await getCarById(db, carId);
+  if (!car || car.user_id !== userId) {
+    return { ok: false, reason: "Автомобиль не найден" };
+  }
+  const item = await db
+    .prepare("SELECT id FROM maintenance_items WHERE id = ? AND car_id = ?")
+    .bind(itemId, carId)
+    .first<{ id: number }>();
+  if (!item) {
+    return { ok: false, reason: "Позиция регламента не найдена" };
+  }
+
+  const now = isoDate();
   await db.batch([
     db
       .prepare(
@@ -148,6 +174,7 @@ export async function markMaintenanceDone(
       )
       .bind(carId, itemId, description, mileage, cost ?? null, notes ?? null),
   ]);
+  return { ok: true };
 }
 
 export async function getMaintenanceLog(
@@ -252,15 +279,26 @@ export async function installPart(
 export async function removePart(
   db: D1Database,
   partId: number,
+  carId: number,
+  userId: number,
   removedKm: number
-): Promise<void> {
-  const now = new Date().toISOString();
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const car = await getCarById(db, carId);
+  if (!car || car.user_id !== userId) {
+    return { ok: false, reason: "Автомобиль не найден" };
+  }
+  const part = await db
+    .prepare("SELECT id FROM parts WHERE id = ? AND car_id = ?")
+    .bind(partId, carId)
+    .first<{ id: number }>();
+  if (!part) {
+    return { ok: false, reason: "Запчасть не найдена" };
+  }
   await db
-    .prepare(
-      "UPDATE parts SET removed_km = ?, removed_at = ? WHERE id = ?"
-    )
-    .bind(removedKm, now, partId)
+    .prepare("UPDATE parts SET removed_km = ?, removed_at = ? WHERE id = ?")
+    .bind(removedKm, isoTimestamp(), partId)
     .run();
+  return { ok: true };
 }
 
 // ── Fuel ─────────────────────────────────────────────────────────────────────
@@ -302,18 +340,24 @@ export interface FuelStats {
   totalLiters: number;
   totalCost: number | null;
   fillUps: number;
+  truncated: boolean; // true если записей больше FUEL_STATS_LIMIT
 }
+
+/** Максимум записей для расчёта статистики. При превышении — предупреждение. */
+const FUEL_STATS_LIMIT = 100;
 
 export async function getFuelStats(
   db: D1Database,
   carId: number
 ): Promise<FuelStats> {
-  const logs = await getFuelLogs(db, carId, 50);
-  const fullTankLogs = logs.filter((l) => l.full_tank === 1);
+  const logs = await getFuelLogs(db, carId, FUEL_STATS_LIMIT + 1);
+  const truncated = logs.length > FUEL_STATS_LIMIT;
+  const workingLogs = truncated ? logs.slice(0, FUEL_STATS_LIMIT) : logs;
+
+  const fullTankLogs = workingLogs.filter((l) => l.full_tank === 1);
 
   let avgConsumption: number | null = null;
   if (fullTankLogs.length >= 2) {
-    // Calculate over all full-tank fill-ups except the first (reference)
     const kmDriven =
       fullTankLogs[0].mileage - fullTankLogs[fullTankLogs.length - 1].mileage;
     const litersUsed = fullTankLogs
@@ -324,13 +368,19 @@ export async function getFuelStats(
     }
   }
 
-  const totalLiters = logs.reduce((s, l) => s + l.liters, 0);
-  const totalCost = logs.some((l) => l.price_per_l != null)
-    ? logs.reduce(
+  const totalLiters = workingLogs.reduce((s, l) => s + l.liters, 0);
+  const totalCost = workingLogs.some((l) => l.price_per_l != null)
+    ? workingLogs.reduce(
         (s, l) => s + (l.price_per_l != null ? l.liters * l.price_per_l : 0),
         0
       )
     : null;
 
-  return { avgConsumption, totalLiters, totalCost, fillUps: logs.length };
+  return {
+    avgConsumption,
+    totalLiters,
+    totalCost,
+    fillUps: workingLogs.length,
+    truncated,
+  };
 }

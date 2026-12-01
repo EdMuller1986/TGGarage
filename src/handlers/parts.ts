@@ -152,7 +152,13 @@ export async function handlePartRemoveStep(ctx: MyContext) {
     return;
   }
 
-  await removePart(ctx.env.DB, Number(data.partId), km);
+  const result = await removePart(ctx.env.DB, Number(data.partId), carId, ctx.from!.id, km);
+  if (!result.ok) {
+    await ctx.reply(`⚠️ ${result.reason}`);
+    ctx.session.step = undefined;
+    ctx.session.pendingData = undefined;
+    return;
+  }
 
   ctx.session.step = undefined;
   ctx.session.pendingData = undefined;

@@ -17,8 +17,7 @@
 	"kv_namespaces": [
 		{
 			"binding": "SESSIONS",
-			"id": "09e24793964243318e6c7998443c105d",
-			"remote": true
+			"id": "09e24793964243318e6c7998443c105d"
 		}
 	],
 	"vars": {

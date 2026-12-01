@@ -118,6 +118,7 @@ describe("getFuelStats (расчёт расхода)", () => {
     const stats = await getFuelStats(mockDb([]), 1);
     expect(stats.fillUps).toBe(0);
     expect(stats.avgConsumption).toBeNull();
+    expect(stats.truncated).toBe(false);
   });
 
   it("считает средний расход по полным заправкам", async () => {
@@ -128,6 +129,7 @@ describe("getFuelStats (расчёт расхода)", () => {
     ];
     const stats = await getFuelStats(mockDb(logs), 1);
     expect(stats.avgConsumption).toBeCloseTo(10, 1);
+    expect(stats.truncated).toBe(false);
   });
 
   it("не считает расход при одной полной заправке", async () => {
@@ -144,5 +146,21 @@ describe("getFuelStats (расчёт расхода)", () => {
     ];
     const stats = await getFuelStats(mockDb(logs), 1);
     expect(stats.totalCost).toBeCloseTo(2400);
+  });
+
+  it("выставляет truncated=true если записей больше 100", async () => {
+    const logs: FuelLog[] = Array.from({ length: 101 }, (_, i) => ({
+      id: i + 1,
+      car_id: 1,
+      mileage: 1000 + i * 500,
+      liters: 40,
+      price_per_l: null,
+      full_tank: 1,
+      filled_at: "2026-01-01",
+      notes: null,
+    }));
+    const stats = await getFuelStats(mockDb(logs), 1);
+    expect(stats.truncated).toBe(true);
+    expect(stats.fillUps).toBe(100);
   });
 });

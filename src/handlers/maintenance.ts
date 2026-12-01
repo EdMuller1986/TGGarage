@@ -266,6 +266,7 @@ export async function handleMaintenanceDoneStep(ctx: MyContext) {
       ctx.env.DB,
       Number(data.itemId),
       carId,
+      ctx.from!.id,
       Number(data.mileage),
       description,
       cost

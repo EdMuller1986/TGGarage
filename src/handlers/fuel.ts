@@ -131,6 +131,9 @@ export async function handleFuelStats(ctx: MyContext, carId: number) {
     text +=
       "🔥 Расход: недостаточно полных заправок для расчёта (нужно минимум 2 с полным баком)\n";
   }
+  if (stats.truncated) {
+    text += `\n_⚠️ Статистика по последним 100 заправкам_\n`;
+  }
 
   await ctx.answerCallbackQuery();
   await ctx.editMessageText(text, {

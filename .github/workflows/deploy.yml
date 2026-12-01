@@ -8,10 +8,7 @@ jobs:
   deploy:
     name: Deploy to Cloudflare Workers
     runs-on: ubuntu-latest
-    needs: []  # запускается параллельно с CI, но деплоит только если прошёл
 
-    # Деплой только если CI прошёл — используем workflow_run или просто
-    # объединим в один job после проверок
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +25,13 @@ jobs:
 
       - name: Tests
         run: npm test
+
+      - name: Generate wrangler.jsonc from secrets
+        run: |
+          cp wrangler.example.jsonc wrangler.jsonc
+          sed -i "s/REPLACE_WITH_YOUR_D1_DATABASE_ID/${{ secrets.D1_DATABASE_ID }}/g" wrangler.jsonc
+          sed -i "s/REPLACE_WITH_YOUR_KV_NAMESPACE_ID/${{ secrets.KV_NAMESPACE_ID }}/g" wrangler.jsonc
+          sed -i "s/REPLACE_WITH_YOUR_TELEGRAM_USER_ID/${{ secrets.ALLOWED_USER_ID }}/g" wrangler.jsonc
 
       - name: Deploy
         run: npm run deploy
