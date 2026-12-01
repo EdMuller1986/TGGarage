@@ -1,0 +1,20 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "tggarage",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-27",
+	"observability": {
+		"enabled": true
+	},
+	"upload_source_maps": true,
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "tggarage-db",
+			"database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+		}
+	],
+	"vars": {
+		"ALLOWED_USER_ID": "REPLACE_WITH_YOUR_TELEGRAM_USER_ID"
+	}
+}
