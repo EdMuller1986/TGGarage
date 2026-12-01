@@ -37,7 +37,7 @@ export default {
       botInfo: JSON.parse(env.BOT_INFO),
     });
 
-    // KV-backed sessions — persist across requests
+    // KV-backed sessions — fire-and-forget writes so Worker responds immediately
     bot.use(
       session<SessionData, MyContext>({
         initial: () => ({}),
@@ -46,13 +46,17 @@ export default {
             const val = await env.SESSIONS.get(key);
             return val ? JSON.parse(val) : undefined;
           },
-          write: async (key, value) => {
-            await env.SESSIONS.put(key, JSON.stringify(value), {
-              expirationTtl: 3600,
-            });
+          write: (key, value) => {
+            ctx.waitUntil(
+              env.SESSIONS.put(key, JSON.stringify(value), {
+                expirationTtl: 3600,
+              })
+            );
+            return Promise.resolve();
           },
-          delete: async (key) => {
-            await env.SESSIONS.delete(key);
+          delete: (key) => {
+            ctx.waitUntil(env.SESSIONS.delete(key));
+            return Promise.resolve();
           },
         },
       })
