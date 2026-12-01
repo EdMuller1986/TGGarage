@@ -13,6 +13,7 @@ import {
   carActionsKeyboard,
   cancelKeyboard,
   mainMenu,
+  mileageKeyboard,
 } from "../keyboards";
 
 export async function handleCarsList(ctx: MyContext) {
@@ -102,8 +103,8 @@ export async function handleMileageUpdate(ctx: MyContext, carId: number) {
   ctx.session.carId = carId;
   await ctx.answerCallbackQuery();
   await ctx.editMessageText(
-    `Текущий пробег: *${car.mileage.toLocaleString("ru-RU")} км*\n\nВведите новый пробег (км):`,
-    { parse_mode: "Markdown", reply_markup: cancelKeyboard() }
+    `Текущий пробег: *${car.mileage.toLocaleString("ru-RU")} км*\n\nВведите новый пробег (км) или нажмите кнопку:`,
+    { parse_mode: "Markdown", reply_markup: mileageKeyboard(car.mileage) }
   );
 }
 

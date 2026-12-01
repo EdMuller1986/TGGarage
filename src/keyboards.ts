@@ -1,5 +1,20 @@
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard, Keyboard } from "grammy";
 import type { Car } from "./types";
+
+// ── Persistent bottom keyboard ───────────────────────────────────────────────
+
+export function persistentMenu(): Keyboard {
+  return new Keyboard()
+    .text("🚗 Мои авто").text("➕ Добавить авто")
+    .row()
+    .text("📤 Экспорт").text("📥 Импорт")
+    .row()
+    .text("❌ Отмена")
+    .resized()
+    .persistent();
+}
+
+// ── Inline keyboards ─────────────────────────────────────────────────────────
 
 export function mainMenu(): InlineKeyboard {
   return new InlineKeyboard()
@@ -43,4 +58,12 @@ export function backToCarKeyboard(carId: number): InlineKeyboard {
 
 export function cancelKeyboard(): InlineKeyboard {
   return new InlineKeyboard().text("❌ Отмена", "cancel");
+}
+
+/** Кнопка «Текущий пробег» — подставляет текущее значение одним нажатием */
+export function mileageKeyboard(currentMileage: number): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(`📍 Текущий (${currentMileage.toLocaleString("ru-RU")} км)`, `use_current_mileage:${currentMileage}`)
+    .row()
+    .text("❌ Отмена", "cancel");
 }

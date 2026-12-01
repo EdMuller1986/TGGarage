@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS maintenance_log (
 );
 
 -- Parts/components tracking (tyres, brakes, etc.)
+-- Each row is one install-remove cycle. To reinstall a removed part, insert a new row.
 CREATE TABLE IF NOT EXISTS parts (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   car_id       INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,

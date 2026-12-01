@@ -1,6 +1,6 @@
 import { Bot, webhookCallback, session } from "grammy";
 import type { Env, MyContext, SessionData } from "./types";
-import { mainMenu } from "./keyboards";
+import { mainMenu, persistentMenu } from "./keyboards";
 import {
   handleCarsList,
   handleCarSelect,
@@ -28,7 +28,10 @@ import {
   handlePartInstallStep,
   handlePartRemove,
   handlePartRemoveStep,
+  handlePartReinstall,
+  handlePartReinstallStep,
 } from "./handlers/parts";
+import { handleExport, handleImportStart, handleImportFile } from "./handlers/backup";
 
 function validateEnv(env: Env): string | null {
   if (!env.BOT_TOKEN) return "BOT_TOKEN не задан";
@@ -50,7 +53,7 @@ export default {
       botInfo: JSON.parse(env.BOT_INFO),
     });
 
-    // KV-backed sessions — write через waitUntil чтобы не блокировать ответ
+    // KV-backed sessions
     bot.use(
       session<SessionData, MyContext>({
         initial: () => ({}),
@@ -61,17 +64,15 @@ export default {
           },
           write: (key, value) => {
             ctx.waitUntil(
-              env.SESSIONS.put(key, JSON.stringify(value), {
-                expirationTtl: 3600,
-              }).catch((err) => console.error("Session write failed:", err))
+              env.SESSIONS.put(key, JSON.stringify(value), { expirationTtl: 3600 })
+                .catch((err) => console.error("Session write failed:", err))
             );
             return Promise.resolve();
           },
           delete: (key) => {
             ctx.waitUntil(
-              env.SESSIONS.delete(key).catch((err) =>
-                console.error("Session delete failed:", err)
-              )
+              env.SESSIONS.delete(key)
+                .catch((err) => console.error("Session delete failed:", err))
             );
             return Promise.resolve();
           },
@@ -79,7 +80,7 @@ export default {
       })
     );
 
-    // Auth guard — явная проверка числового ID
+    // Auth guard
     bot.use(async (ctx, next) => {
       const allowedId = parseInt(env.ALLOWED_USER_ID, 10);
       if (ctx.from?.id !== allowedId) {
@@ -89,23 +90,30 @@ export default {
       await next();
     });
 
-    // Прокидываем env в контекст
+    // Attach env to context
     bot.use(async (ctx, next) => {
       (ctx as any).env = env;
       await next();
     });
 
-    // ── Commands ─────────────────────────────────────────────────────────────
+    // ── Commands ──────────────────────────────────────────────────────────────
     bot.command("start", async (ctx) => {
       await ctx.reply(
-        "🚗 *TGGarage* — твой личный автомобильный журнал.\n\nВыбери действие:",
-        { parse_mode: "Markdown", reply_markup: mainMenu() }
+        "🚗 *TGGarage* — твой личный автомобильный журнал.",
+        {
+          parse_mode: "Markdown",
+          reply_markup: persistentMenu(),
+        }
       );
+      await ctx.reply("Выбери действие:", { reply_markup: mainMenu() });
     });
 
     bot.command("menu", async (ctx) => {
       await ctx.reply("Главное меню:", { reply_markup: mainMenu() });
     });
+
+    bot.command("export", async (ctx) => handleExport(ctx));
+    bot.command("import", async (ctx) => handleImportStart(ctx));
 
     bot.command("cancel", async (ctx) => {
       ctx.session.step = undefined;
@@ -117,6 +125,22 @@ export default {
     // ── Callback queries ──────────────────────────────────────────────────────
     bot.on("callback_query:data", async (ctx) => {
       const data = ctx.callbackQuery.data;
+
+      // Кнопка «Текущий пробег» — подставляет значение как текстовое сообщение
+      if (data.startsWith("use_current_mileage:")) {
+        const mileage = data.split(":")[1];
+        await ctx.answerCallbackQuery();
+        // Эмулируем ввод числа через fake message text
+        (ctx.message as any) = { text: mileage, from: ctx.from };
+        const step = ctx.session.step;
+        if (step === "mileage_update") return handleMileageStep(ctx);
+        if (step === "part_install_km") return handlePartInstallStep(ctx);
+        if (step === "part_remove_km") return handlePartRemoveStep(ctx);
+        if (step === "part_reinstall_km") return handlePartReinstallStep(ctx);
+        if (step === "maintenance_done_mileage") return handleMaintenanceDoneStep(ctx);
+        if (step === "fuel_add_mileage") return handleFuelAddStep(ctx);
+        return;
+      }
 
       if (data === "main_menu") {
         await ctx.answerCallbackQuery();
@@ -206,10 +230,50 @@ export default {
         return handlePartRemove(ctx, partId, carId);
       }
 
+      if (data.startsWith("part_reinstall:")) {
+        const [, partIdStr, carIdStr] = data.split(":");
+        const partId = parseInt(partIdStr, 10);
+        const carId = parseInt(carIdStr, 10);
+        if (isNaN(partId) || isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
+        return handlePartReinstall(ctx, partId, carId);
+      }
+
       await ctx.answerCallbackQuery("Неизвестная команда");
     });
 
+    // ── Reply keyboard buttons ────────────────────────────────────────────────
+    bot.hears("🚗 Мои авто", async (ctx) => {
+      const cars = await (await import("./db")).getCars(ctx.env.DB, ctx.from!.id);
+      await ctx.reply("Ваши автомобили:", {
+        reply_markup: (await import("./keyboards")).carsKeyboard(cars),
+      });
+    });
+
+    bot.hears("➕ Добавить авто", async (ctx) => {
+      ctx.session.step = "car_add_make";
+      ctx.session.pendingData = {};
+      await ctx.reply("Введите марку автомобиля (например: Lada):", {
+        reply_markup: (await import("./keyboards")).cancelKeyboard(),
+      });
+    });
+
+    bot.hears("📤 Экспорт", async (ctx) => handleExport(ctx));
+    bot.hears("📥 Импорт", async (ctx) => handleImportStart(ctx));
+
+    bot.hears("❌ Отмена", async (ctx) => {
+      ctx.session.step = undefined;
+      ctx.session.pendingData = undefined;
+      ctx.session.carId = undefined;
+      await ctx.reply("Отменено.", { reply_markup: mainMenu() });
+    });
+
     // ── Text messages (multi-step flows) ──────────────────────────────────────
+    bot.on("message:document", async (ctx) => {
+      if (ctx.session.step === "import_waiting_file") {
+        return handleImportFile(ctx);
+      }
+    });
+
     bot.on("message:text", async (ctx) => {
       const step = ctx.session.step;
       if (!step) {
@@ -224,6 +288,7 @@ export default {
       if (step.startsWith("fuel_add_")) return handleFuelAddStep(ctx);
       if (step.startsWith("part_install_")) return handlePartInstallStep(ctx);
       if (step === "part_remove_km") return handlePartRemoveStep(ctx);
+      if (step === "part_reinstall_km") return handlePartReinstallStep(ctx);
     });
 
     return webhookCallback(bot, "cloudflare-mod")(request);

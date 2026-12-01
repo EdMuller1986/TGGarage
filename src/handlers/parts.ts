@@ -1,7 +1,7 @@
 import type { MyContext } from "../types";
 import { getCarById, getParts, installPart, removePart } from "../db";
 import { InlineKeyboard } from "grammy";
-import { backToCarKeyboard, cancelKeyboard } from "../keyboards";
+import { backToCarKeyboard, cancelKeyboard, mileageKeyboard } from "../keyboards";
 
 export async function handlePartsList(ctx: MyContext, carId: number) {
   const car = await getCarById(ctx.env.DB, carId);
@@ -37,19 +37,24 @@ export async function handlePartsList(ctx: MyContext, carId: number) {
   }
 
   if (removed.length > 0) {
-    text += "\n*История снятых запчастей:*\n";
-    for (const p of removed.slice(0, 5)) {
+    text += "\n*Снятые запчасти:*\n";
+    for (const p of removed.slice(0, 10)) {
       const km = p.removed_km! - p.installed_km;
-      text += `⚫ *${p.name}* — прослужила *${km.toLocaleString("ru-RU")} км*\n`;
+      text += `⚫ *${p.name}* — прослужила *${km.toLocaleString("ru-RU")} км*`;
+      text += ` _(снята при ${p.removed_km!.toLocaleString("ru-RU")} км)_\n`;
     }
   }
 
-  // Keyboard: active parts can be removed
   const kb = new InlineKeyboard();
+  // Active parts: can be removed
   for (const p of active) {
-    kb.text(`Снять: ${p.name}`, `part_remove:${p.id}:${carId}`).row();
+    kb.text(`🔴 Снять: ${p.name}`, `part_remove:${p.id}:${carId}`).row();
   }
-  kb.text("➕ Установить запчасть", `part_install:${carId}`).row();
+  // Removed parts: can be reinstalled
+  for (const p of removed.slice(0, 5)) {
+    kb.text(`♻️ Переустановить: ${p.name}`, `part_reinstall:${p.id}:${carId}`).row();
+  }
+  kb.text("➕ Новая запчасть", `part_install:${carId}`).row();
   kb.text("◀️ Назад", `car_select:${carId}`);
 
   await ctx.answerCallbackQuery();
@@ -60,6 +65,9 @@ export async function handlePartsList(ctx: MyContext, carId: number) {
 }
 
 export async function handlePartInstall(ctx: MyContext, carId: number) {
+  const car = await getCarById(ctx.env.DB, carId);
+  if (!car) { await ctx.answerCallbackQuery("Автомобиль не найден"); return; }
+
   ctx.session.step = "part_install_name";
   ctx.session.carId = carId;
   ctx.session.pendingData = {};
@@ -82,9 +90,11 @@ export async function handlePartInstallStep(ctx: MyContext) {
     data.name = text;
     ctx.session.pendingData = data;
     ctx.session.step = "part_install_km";
-    await ctx.reply("При каком пробеге установлена запчасть?", {
-      reply_markup: cancelKeyboard(),
-    });
+    const car = await getCarById(ctx.env.DB, carId);
+    await ctx.reply(
+      "При каком пробеге установлена запчасть?",
+      { reply_markup: car ? mileageKeyboard(car.mileage) : cancelKeyboard() }
+    );
     return;
   }
 
@@ -105,17 +115,9 @@ export async function handlePartInstallStep(ctx: MyContext) {
 
   if (step === "part_install_notes") {
     const notes = text === "-" ? undefined : text;
-    await installPart(
-      ctx.env.DB,
-      carId,
-      String(data.name),
-      Number(data.installed_km),
-      notes
-    );
-
+    await installPart(ctx.env.DB, carId, String(data.name), Number(data.installed_km), notes);
     ctx.session.step = undefined;
     ctx.session.pendingData = undefined;
-
     await ctx.reply(
       `✅ Запчасть *${data.name}* установлена при *${Number(data.installed_km).toLocaleString("ru-RU")} км*.`,
       { parse_mode: "Markdown" }
@@ -124,18 +126,17 @@ export async function handlePartInstallStep(ctx: MyContext) {
   }
 }
 
-export async function handlePartRemove(
-  ctx: MyContext,
-  partId: number,
-  carId: number
-) {
+export async function handlePartRemove(ctx: MyContext, partId: number, carId: number) {
+  const car = await getCarById(ctx.env.DB, carId);
+  if (!car) { await ctx.answerCallbackQuery("Автомобиль не найден"); return; }
+
   ctx.session.step = "part_remove_km";
   ctx.session.carId = carId;
   ctx.session.pendingData = { partId };
   await ctx.answerCallbackQuery();
   await ctx.editMessageText(
     "При каком пробеге снята запчасть?",
-    { reply_markup: cancelKeyboard() }
+    { reply_markup: mileageKeyboard(car.mileage) }
   );
 }
 
@@ -162,9 +163,58 @@ export async function handlePartRemoveStep(ctx: MyContext) {
 
   ctx.session.step = undefined;
   ctx.session.pendingData = undefined;
-
   await ctx.reply(
     `✅ Запчасть снята при *${km.toLocaleString("ru-RU")} км*. Пробег детали записан.`,
+    { parse_mode: "Markdown" }
+  );
+}
+
+/** Переустановить ранее снятую запчасть (например, летние шины весной) */
+export async function handlePartReinstall(ctx: MyContext, partId: number, carId: number) {
+  const car = await getCarById(ctx.env.DB, carId);
+  if (!car) { await ctx.answerCallbackQuery("Автомобиль не найден"); return; }
+
+  // Получаем имя снятой детали для подсказки
+  const parts = await getParts(ctx.env.DB, carId);
+  const part = parts.find((p) => p.id === partId);
+  if (!part) { await ctx.answerCallbackQuery("Запчасть не найдена"); return; }
+
+  ctx.session.step = "part_reinstall_km";
+  ctx.session.carId = carId;
+  ctx.session.pendingData = { partName: part.name, partNotes: part.notes ?? "" };
+  await ctx.answerCallbackQuery();
+  await ctx.editMessageText(
+    `♻️ Переустановка: *${part.name}*\n\nПри каком пробеге устанавливаете снова?`,
+    { parse_mode: "Markdown", reply_markup: mileageKeyboard(car.mileage) }
+  );
+}
+
+export async function handlePartReinstallStep(ctx: MyContext) {
+  const text = ctx.message?.text?.trim();
+  if (!text) return;
+
+  const data = ctx.session.pendingData ?? {};
+  const carId = ctx.session.carId!;
+
+  const km = parseInt(text.replace(/\s/g, ""), 10);
+  if (isNaN(km) || km < 0) {
+    await ctx.reply("Некорректный пробег. Введите число:");
+    return;
+  }
+
+  // Создаём новую запись установки той же детали
+  await installPart(
+    ctx.env.DB,
+    carId,
+    String(data.partName),
+    km,
+    String(data.partNotes) || undefined
+  );
+
+  ctx.session.step = undefined;
+  ctx.session.pendingData = undefined;
+  await ctx.reply(
+    `✅ *${data.partName}* переустановлена при *${km.toLocaleString("ru-RU")} км*.`,
     { parse_mode: "Markdown" }
   );
 }
