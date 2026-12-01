@@ -1,0 +1,27 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "tggarage",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-27",
+	"observability": {
+		"enabled": true
+	},
+	"upload_source_maps": true,
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "tggarage-db",
+			"database_id": "d37b93a5-0481-4687-a2f3-3700fc8811ff"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "SESSIONS",
+			"id": "09e24793964243318e6c7998443c105d",
+			"remote": true
+		}
+	],
+	"vars": {
+		"ALLOWED_USER_ID": "617245652"
+	}
+}
