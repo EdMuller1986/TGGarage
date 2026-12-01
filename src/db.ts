@@ -27,6 +27,21 @@ export async function getCarById(
     .first<Car>();
 }
 
+export async function findDuplicateCar(
+  db: D1Database,
+  userId: number,
+  make: string,
+  model: string,
+  year: number
+): Promise<Car | null> {
+  return db
+    .prepare(
+      "SELECT * FROM cars WHERE user_id = ? AND LOWER(make) = LOWER(?) AND LOWER(model) = LOWER(?) AND year = ?"
+    )
+    .bind(userId, make, model, year)
+    .first<Car>();
+}
+
 export async function createCar(
   db: D1Database,
   userId: number,
@@ -48,26 +63,34 @@ export async function createCar(
 export async function updateMileage(
   db: D1Database,
   carId: number,
+  userId: number,
   mileage: number
-): Promise<void> {
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const car = await getCarById(db, carId);
+  if (!car || car.user_id !== userId) {
+    return { ok: false, reason: "Автомобиль не найден" };
+  }
+  if (mileage < car.mileage) {
+    return { ok: false, reason: `Пробег не может быть меньше текущего (${car.mileage.toLocaleString("ru-RU")} км)` };
+  }
   await db.batch([
-    db
-      .prepare("UPDATE cars SET mileage = ? WHERE id = ?")
-      .bind(mileage, carId),
-    db
-      .prepare(
-        "INSERT INTO mileage_log (car_id, mileage) VALUES (?, ?)"
-      )
-      .bind(carId, mileage),
+    db.prepare("UPDATE cars SET mileage = ? WHERE id = ?").bind(mileage, carId),
+    db.prepare("INSERT INTO mileage_log (car_id, mileage) VALUES (?, ?)").bind(carId, mileage),
   ]);
+  return { ok: true };
 }
 
 // ── Maintenance items ────────────────────────────────────────────────────────
 
 export async function getMaintenanceItems(
   db: D1Database,
-  carId: number
+  carId: number,
+  userId?: number
 ): Promise<MaintenanceItem[]> {
+  if (userId != null) {
+    const car = await getCarById(db, carId);
+    if (!car || car.user_id !== userId) return [];
+  }
   const { results } = await db
     .prepare("SELECT * FROM maintenance_items WHERE car_id = ? ORDER BY name")
     .bind(carId)

@@ -1,6 +1,6 @@
 import { Bot, webhookCallback, session } from "grammy";
 import type { Env, MyContext, SessionData } from "./types";
-import { mainMenu, carsKeyboard } from "./keyboards";
+import { mainMenu } from "./keyboards";
 import {
   handleCarsList,
   handleCarSelect,
@@ -16,7 +16,6 @@ import {
   handleMaintenanceDoneList,
   handleMaintenanceDone,
   handleMaintenanceDoneStep,
-  handleMaintenanceLog,
 } from "./handlers/maintenance";
 import {
   handleFuelAdd,
@@ -31,13 +30,27 @@ import {
   handlePartRemoveStep,
 } from "./handlers/parts";
 
+function validateEnv(env: Env): string | null {
+  if (!env.BOT_TOKEN) return "BOT_TOKEN не задан";
+  if (!env.BOT_INFO) return "BOT_INFO не задан";
+  const uid = parseInt(env.ALLOWED_USER_ID, 10);
+  if (isNaN(uid) || uid <= 0) return "ALLOWED_USER_ID не задан или некорректен";
+  return null;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const envError = validateEnv(env);
+    if (envError) {
+      console.error("Ошибка конфигурации:", envError);
+      return new Response("Internal Server Error", { status: 500 });
+    }
+
     const bot = new Bot<MyContext>(env.BOT_TOKEN, {
       botInfo: JSON.parse(env.BOT_INFO),
     });
 
-    // KV-backed sessions — fire-and-forget writes so Worker responds immediately
+    // KV-backed sessions — write через waitUntil чтобы не блокировать ответ
     bot.use(
       session<SessionData, MyContext>({
         initial: () => ({}),
@@ -62,7 +75,7 @@ export default {
       })
     );
 
-    // ── Auth guard ──────────────────────────────────────────────────────────
+    // Auth guard — явная проверка числового ID
     bot.use(async (ctx, next) => {
       const allowedId = parseInt(env.ALLOWED_USER_ID, 10);
       if (ctx.from?.id !== allowedId) {
@@ -72,13 +85,13 @@ export default {
       await next();
     });
 
-    // Attach env to context
+    // Прокидываем env в контекст
     bot.use(async (ctx, next) => {
       (ctx as any).env = env;
       await next();
     });
 
-    // ── Commands ────────────────────────────────────────────────────────────
+    // ── Commands ─────────────────────────────────────────────────────────────
     bot.command("start", async (ctx) => {
       await ctx.reply(
         "🚗 *TGGarage* — твой личный автомобильный журнал.\n\nВыбери действие:",
@@ -97,7 +110,7 @@ export default {
       await ctx.reply("Отменено.", { reply_markup: mainMenu() });
     });
 
-    // ── Callback queries ────────────────────────────────────────────────────
+    // ── Callback queries ──────────────────────────────────────────────────────
     bot.on("callback_query:data", async (ctx) => {
       const data = ctx.callbackQuery.data;
 
@@ -121,63 +134,78 @@ export default {
 
       if (data.startsWith("car_select:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handleCarSelect(ctx, carId);
       }
 
       if (data.startsWith("mileage_update:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handleMileageUpdate(ctx, carId);
       }
 
       if (data.startsWith("maintenance_status:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handleMaintenanceStatus(ctx, carId);
       }
 
       if (data.startsWith("maintenance_add:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handleMaintenanceAdd(ctx, carId);
       }
 
       if (data.startsWith("maintenance_done_list:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handleMaintenanceDoneList(ctx, carId);
       }
 
       if (data.startsWith("maintenance_done:")) {
         const [, itemIdStr, carIdStr] = data.split(":");
-        return handleMaintenanceDone(ctx, parseInt(itemIdStr, 10), parseInt(carIdStr, 10));
+        const itemId = parseInt(itemIdStr, 10);
+        const carId = parseInt(carIdStr, 10);
+        if (isNaN(itemId) || isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
+        return handleMaintenanceDone(ctx, itemId, carId);
       }
 
       if (data.startsWith("fuel_add:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handleFuelAdd(ctx, carId);
       }
 
       if (data.startsWith("fuel_stats:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handleFuelStats(ctx, carId);
       }
 
       if (data.startsWith("parts_list:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handlePartsList(ctx, carId);
       }
 
       if (data.startsWith("part_install:")) {
         const carId = parseInt(data.split(":")[1], 10);
+        if (isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
         return handlePartInstall(ctx, carId);
       }
 
       if (data.startsWith("part_remove:")) {
         const [, partIdStr, carIdStr] = data.split(":");
-        return handlePartRemove(ctx, parseInt(partIdStr, 10), parseInt(carIdStr, 10));
+        const partId = parseInt(partIdStr, 10);
+        const carId = parseInt(carIdStr, 10);
+        if (isNaN(partId) || isNaN(carId)) { await ctx.answerCallbackQuery("Ошибка"); return; }
+        return handlePartRemove(ctx, partId, carId);
       }
 
       await ctx.answerCallbackQuery("Неизвестная команда");
     });
 
-    // ── Text messages (multi-step flows) ─────────────────────────────────────
+    // ── Text messages (multi-step flows) ──────────────────────────────────────
     bot.on("message:text", async (ctx) => {
       const step = ctx.session.step;
       if (!step) {

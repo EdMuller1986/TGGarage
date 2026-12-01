@@ -82,7 +82,7 @@ export async function handleFuelAddStep(ctx: MyContext) {
     // Also update car mileage
     const car = await getCarById(ctx.env.DB, carId);
     if (car && mileage > car.mileage) {
-      await updateMileage(ctx.env.DB, carId, mileage);
+      await updateMileage(ctx.env.DB, carId, ctx.from!.id, mileage);
     }
 
     ctx.session.step = undefined;

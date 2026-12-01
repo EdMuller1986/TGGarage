@@ -3,6 +3,7 @@ import {
   getCars,
   getCarById,
   createCar,
+  findDuplicateCar,
   updateMileage,
   getMaintenanceItems,
   calcDueItems,
@@ -11,6 +12,7 @@ import {
   carsKeyboard,
   carActionsKeyboard,
   cancelKeyboard,
+  mainMenu,
 } from "../keyboards";
 
 export async function handleCarsList(ctx: MyContext) {
@@ -167,6 +169,25 @@ export async function handleCarAddStep(ctx: MyContext) {
 
   if (step === "car_add_vin") {
     const vin = text === "-" ? undefined : text;
+
+    // Проверка дубля
+    const duplicate = await findDuplicateCar(
+      ctx.env.DB,
+      ctx.from!.id,
+      String(data.make),
+      String(data.model),
+      Number(data.year)
+    );
+    if (duplicate) {
+      ctx.session.step = undefined;
+      ctx.session.pendingData = undefined;
+      await ctx.reply(
+        `⚠️ У тебя уже есть *${data.make} ${data.model} ${data.year}*. Добавление отменено.`,
+        { parse_mode: "Markdown", reply_markup: mainMenu() }
+      );
+      return;
+    }
+
     const carId = await createCar(
       ctx.env.DB,
       ctx.from!.id,
@@ -182,11 +203,7 @@ export async function handleCarAddStep(ctx: MyContext) {
       `✅ Автомобиль *${data.make} ${data.model}* добавлен!`,
       { parse_mode: "Markdown" }
     );
-    // Show car card
-    await handleCarSelect(
-      { ...ctx, callbackQuery: { data: `car_select:${carId}` } } as MyContext,
-      carId
-    );
+    await handleCarSelect(ctx, carId);
     return;
   }
 }
@@ -202,15 +219,11 @@ export async function handleMileageStep(ctx: MyContext) {
     return;
   }
 
-  const car = await getCarById(ctx.env.DB, carId);
-  if (car && mileage < car.mileage) {
-    await ctx.reply(
-      `⚠️ Введённый пробег (${mileage.toLocaleString("ru-RU")} км) меньше текущего (${car.mileage.toLocaleString("ru-RU")} км). Попробуйте снова:`
-    );
+  const result = await updateMileage(ctx.env.DB, carId, ctx.from!.id, mileage);
+  if (!result.ok) {
+    await ctx.reply(`⚠️ ${result.reason}. Попробуйте снова:`);
     return;
   }
-
-  await updateMileage(ctx.env.DB, carId, mileage);
 
   const items = await getMaintenanceItems(ctx.env.DB, carId);
   const due = calcDueItems(items, mileage);

@@ -11,17 +11,16 @@
 		{
 			"binding": "DB",
 			"database_name": "tggarage-db",
-			"database_id": "d37b93a5-0481-4687-a2f3-3700fc8811ff"
+			"database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 		}
 	],
 	"kv_namespaces": [
 		{
 			"binding": "SESSIONS",
-			"id": "09e24793964243318e6c7998443c105d",
-			"remote": true
+			"id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 		}
 	],
 	"vars": {
-		"ALLOWED_USER_ID": "617245652"
+		"ALLOWED_USER_ID": "REPLACE_WITH_YOUR_TELEGRAM_USER_ID"
 	}
 }
